@@ -2,10 +2,15 @@ name: Notif du matin
 
 on:
   schedule:
-    # 6h45 UTC = 7h45 à Paris. GitHub peut avoir quelques minutes de retard,
-    # donc la notif arrive en général vers 8h.
-    - cron: "45 6 29,30 11 *"   # compte à rebours : J-2 et J-1
-    - cron: "45 6 1-24 12 *"    # les 24 cases
+    # GitHub peut retarder (voire sauter) un envoi programmé quand ses serveurs sont chargés.
+    # On tente donc 3 fois chaque matin (7h23, 7h53 et 8h23 à Paris) :
+    # le premier envoi qui passe envoie la notif, les suivants voient qu'elle est déjà partie et ne font rien.
+    - cron: "23 6 29,30 11 *"
+    - cron: "53 6 29,30 11 *"
+    - cron: "23 7 29,30 11 *"
+    - cron: "23 6 1-24 12 *"
+    - cron: "53 6 1-24 12 *"
+    - cron: "23 7 1-24 12 *"
   workflow_dispatch:
     inputs:
       jour:
@@ -33,12 +38,21 @@ jobs:
           fi
           SITE_URL="${SITE_URL%/}"
 
+          # Déjà envoyée ce matin ? (on regarde les messages du canal des 8 dernières heures)
+          deja_envoyee() {
+            curl -sS --max-time 20 "https://ntfy.sh/${NTFY_TOPIC}/json?poll=1&since=8h" \
+              | jq -r 'select(.event=="message") | .title // empty' | grep -Fxq "$1"
+          }
+
           envoyer() { # titre, message, lien, image (facultative)
+            if [ -z "${JOUR_MANUEL:-}" ] && deja_envoyee "$1"; then
+              echo "Déjà envoyée ce matin : « $1 ». Rien à faire."; return 0
+            fi
             jq -n --arg topic "$NTFY_TOPIC" --arg title "$1" --arg msg "$2" --arg click "$3" --arg attach "${4:-}" \
               '{topic:$topic,title:$title,message:$msg,click:$click,priority:4}
                + (if $attach != "" then {attach:$attach,filename:"case.jpg"} else {} end)' > payload.json
             cat payload.json
-            curl -sS --fail -H "Content-Type: application/json" -d @payload.json https://ntfy.sh/
+            curl -sS --fail --retry 3 --retry-delay 10 -H "Content-Type: application/json" -d @payload.json https://ntfy.sh/
           }
 
           MOIS=$(TZ=Europe/Paris date +%-m); JOUR=$(TZ=Europe/Paris date +%-d)
