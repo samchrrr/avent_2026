@@ -1,91 +1,118 @@
 name: Notif du matin
 
+# Fonctionnement :
+# GitHub passe toutes les 2 heures (l'heure exacte n'a pas d'importance) et PROGRAMME chez ntfy
+# les notifs des prochains matins, pour 8h00 pile (heure de Paris).
+# C'est ntfy qui les déclenche à l'heure : les retards de GitHub n'ont plus d'effet.
+# Une notif déjà programmée n'est jamais programmée deux fois.
+#
+# « Run workflow » à la main : envoie tout de suite la case indiquée (si tu en mets une),
+# puis programme les matins suivants.
+
 on:
   schedule:
-    # GitHub peut retarder (voire sauter) un envoi programmé quand ses serveurs sont chargés.
-    # On tente donc 3 fois chaque matin (7h23, 7h53 et 8h23 à Paris) :
-    # le premier envoi qui passe envoie la notif, les suivants voient qu'elle est déjà partie et ne font rien.
-    - cron: "23 6 29,30 11 *"
-    - cron: "53 6 29,30 11 *"
-    - cron: "23 7 29,30 11 *"
-    - cron: "23 6 1-24 12 *"
-    - cron: "53 6 1-24 12 *"
-    - cron: "23 7 1-24 12 *"
+    - cron: "7 */2 * * *"
   workflow_dispatch:
     inputs:
       jour:
-        description: "Numéro de la case à envoyer (pour tester : 1 à 24)"
-        required: true
-        default: "1"
+        description: "Case à envoyer tout de suite (1 à 24). Laisse vide pour seulement programmer les prochains matins."
+        required: false
+        default: ""
 
 jobs:
-  envoyer:
+  programmer:
     runs-on: ubuntu-latest
     steps:
-      - name: Envoyer la notification ntfy
+      - name: Programmer les notifications ntfy
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           SITE_URL: ${{ vars.SITE_URL }}
           JOUR_MANUEL: ${{ github.event.inputs.jour }}
+          NTFY_SERVER: https://ntfy.sh
         run: |
-          set -euo pipefail
-          if [ -z "${NTFY_TOPIC:-}" ]; then echo "Secret NTFY_TOPIC manquant"; exit 1; fi
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, datetime
+          from zoneinfo import ZoneInfo
 
-          # Adresse du site : variable SITE_URL, sinon l'adresse GitHub Pages du dépôt
-          if [ -z "${SITE_URL:-}" ]; then
-            OWNER=$(echo "${GITHUB_REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')
-            SITE_URL="https://${OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
-          fi
-          SITE_URL="${SITE_URL%/}"
+          TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
+          if not TOPIC:
+              sys.exit("Secret NTFY_TOPIC manquant")
+          SERVER = os.environ["NTFY_SERVER"].rstrip("/")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          SITE = (os.environ.get("SITE_URL") or
+                  f"https://{repo.split('/')[0].lower()}.github.io/{repo.split('/')[1]}").rstrip("/")
+          PARIS = ZoneInfo("Europe/Paris")
+          ANNEE = 2026
+          HEURE = 8  # heure d'envoi (heure de Paris)
 
-          # Déjà envoyée ce matin ? (on regarde les messages du canal des 8 dernières heures)
-          deja_envoyee() {
-            curl -sS --max-time 20 "https://ntfy.sh/${NTFY_TOPIC}/json?poll=1&since=8h" \
-              | jq -r 'select(.event=="message") | .title // empty' | grep -Fxq "$1"
-          }
+          TITRES = ["🎁 Case n°{} : ton petit mot t'attend",
+                    "💌 Psst… la case n°{} vient de s'ouvrir",
+                    "✨ Bonjour toi ! Case n°{}",
+                    "🎄 Un nouveau mot rien que pour toi (case n°{})"]
 
-          envoyer() { # titre, message, lien, image (facultative)
-            if [ -z "${JOUR_MANUEL:-}" ] && deja_envoyee "$1"; then
-              echo "Déjà envoyée ce matin : « $1 ». Rien à faire."; return 0
-            fi
-            jq -n --arg topic "$NTFY_TOPIC" --arg title "$1" --arg msg "$2" --arg click "$3" --arg attach "${4:-}" \
-              '{topic:$topic,title:$title,message:$msg,click:$click,priority:4}
-               + (if $attach != "" then {attach:$attach,filename:"case.jpg"} else {} end)' > payload.json
-            cat payload.json
-            curl -sS --fail --retry 3 --retry-delay 10 -H "Content-Type: application/json" -d @payload.json https://ntfy.sh/
-          }
+          def contenu(d):
+              """Notif prévue pour la date d (ou None)."""
+              if d.year != ANNEE:
+                  return None
+              if d.month == 11 and d.day == 29:
+                  return dict(title="⏳ J-2 avant ton calendrier de l'Avent",
+                              message="Encore deux nuits… 24 lettres t'attendent sous leurs cachets de cire.",
+                              click=SITE + "/")
+              if d.month == 11 and d.day == 30:
+                  return dict(title="🌙 J-1 : demain, la première lettre",
+                              message="Dernière nuit avant d'ouvrir la case n°1. Fais de beaux rêves ♥",
+                              click=SITE + "/")
+              if d.month == 12 and 1 <= d.day <= 24:
+                  return case(d.day)
+              return None
 
-          MOIS=$(TZ=Europe/Paris date +%-m); JOUR=$(TZ=Europe/Paris date +%-d)
+          def case(n):
+              title = "⭐ Case n°24 : c'est le grand jour !" if n == 24 else TITRES[n % 4].format(n)
+              return dict(title=title, message="Touche ici pour ouvrir ta case du jour",
+                          click=f"{SITE}/?jour={n}", attach=f"{SITE}/notif/jour-{n:02d}.jpg", filename="case.jpg")
 
-          # ---- Compte à rebours de fin novembre ----
-          if [ -z "${JOUR_MANUEL:-}" ] && [ "$MOIS" = "11" ]; then
-            case "$JOUR" in
-              29) envoyer "⏳ J-2 avant ton calendrier de l'Avent" \
-                          "Encore deux nuits… 24 lettres t'attendent sous leurs cachets de cire." "$SITE_URL/" ;;
-              30) envoyer "🌙 J-1 : demain, la première lettre" \
-                          "Dernière nuit avant d'ouvrir la case n°1. Fais de beaux rêves ♥" "$SITE_URL/" ;;
-              *)  echo "Rien à envoyer aujourd'hui" ;;
-            esac
-            exit 0
-          fi
+          def publier(msg, quand=None):
+              body = dict(topic=TOPIC, priority=4, **msg)
+              if quand:
+                  body["delay"] = str(int(quand.timestamp()))
+              req = urllib.request.Request(SERVER, data=json.dumps(body).encode(),
+                                           headers={"Content-Type": "application/json"}, method="POST")
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  print("  ->", r.status, r.read().decode()[:200])
 
-          # ---- Les 24 cases ----
-          if [ -n "${JOUR_MANUEL:-}" ]; then
-            JOUR="$JOUR_MANUEL"
-          elif [ "$MOIS" != "12" ] || [ "$JOUR" -gt 24 ]; then
-            echo "Pas de case aujourd'hui"; exit 0
-          fi
+          def deja_la():
+              """Titres déjà envoyés récemment ou déjà programmés chez ntfy."""
+              url = f"{SERVER}/{TOPIC}/json?poll=1&sched=1&since=all"
+              with urllib.request.urlopen(url, timeout=30) as r:
+                  lignes = r.read().decode().splitlines()
+              return {json.loads(l).get("title") for l in lignes if l.strip() and json.loads(l).get("event") == "message"}
 
-          TITRES=(
-            "🎁 Case n°%s : ton petit mot t'attend"
-            "💌 Psst… la case n°%s vient de s'ouvrir"
-            "✨ Bonjour toi ! Case n°%s"
-            "🎄 Un nouveau mot rien que pour toi (case n°%s)"
-          )
-          if [ "$JOUR" = "24" ]; then
-            TITRE="⭐ Case n°24 : c'est le grand jour !"
-          else
-            TITRE=$(printf "${TITRES[$(( JOUR % ${#TITRES[@]} ))]}" "$JOUR")
-          fi
-          IMG=$(printf "%s/notif/jour-%02d.jpg" "$SITE_URL" "$JOUR")
-          envoyer "$TITRE" "Touche ici pour ouvrir ta case du jour" "$SITE_URL/?jour=$JOUR" "$IMG"
+          now = datetime.datetime.now(PARIS)
+          print("Maintenant à Paris :", now.strftime("%d/%m %H:%M"))
+
+          # 1) Envoi immédiat demandé à la main
+          j = (os.environ.get("JOUR_MANUEL") or "").strip()
+          if j:
+              n = int(j)
+              print(f"Envoi immédiat de la case {n}")
+              publier(case(n))
+
+          # 2) Programmation des prochains matins (ntfy.sh accepte jusqu'à 3 jours à l'avance)
+          existants = deja_la()
+          for k in range(0, 3):
+              d = (now + datetime.timedelta(days=k)).date()
+              msg = contenu(d)
+              if not msg:
+                  continue
+              quand = datetime.datetime(d.year, d.month, d.day, HEURE, 0, tzinfo=PARIS)
+              if quand <= now + datetime.timedelta(minutes=2):
+                  print(f"{d:%d/%m} : 8h est déjà passé, rien à programmer")
+                  continue
+              if quand - now > datetime.timedelta(days=2, hours=23):
+                  continue
+              if msg["title"] in existants:
+                  print(f"{d:%d/%m} : déjà programmée ✔ ({msg['title']})")
+                  continue
+              print(f"{d:%d/%m} : programmation pour {quand:%d/%m %H:%M} → {msg['title']}")
+              publier(msg, quand)
+          PY
