@@ -26,7 +26,7 @@ const MESSAGES = {
   8:  { texte: "Dernière ligne droite avant la liberté ! Courage ma chérie, après ça, place au repos, aux bisous et aux moments rien qu'à nous.", photo: "" },
   9:  { texte: "Home sweet home… Va jeter un petit coup d'œil dans la chausette de Noel, une surprise t'y attend !", photo: "" },
   10: { texte: "Avec toi, même quand il y a des jours de Dommage, je garde la tête Sur la lune, parce que notre histoire est ma plus belle Bienvenue chez moi.", photo: "" },
-  11: { texte: "Prépare ton estomac et ton plus beau sourire, ce midi c'est tartiflette et amour à volonté !", photo: "" },
+  11: { texte: "Prépare ton estomac et ton plus beau sourire, ce midi c'est tartiflette !", photo: "" },
   12: { texte: "En route pour une petite escapade à deux, et c'est toi qui choisis la destination !", photo: "" },
   13: { texte: "Livraison spéciale : plein de petits cœurs remplis d'amour, rien que pour toi !.", photo: "", coeurs: true },
   14: { texte: "On monte un peu la température… Oublie le chauffage, j'ai prévu de quoi te réchauffer !", photo: "" },
