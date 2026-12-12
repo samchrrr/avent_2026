@@ -28,7 +28,7 @@ const MESSAGES = {
   10: { texte: "Avec toi, même quand il y a des jours de Dommage, je garde la tête Sur la lune, parce que notre histoire est ma plus belle Bienvenue chez moi.", photo: "" },
   11: { texte: "Prépare ton estomac et ton plus beau sourire, ce midi c'est tartiflette !", photo: "" },
   12: { texte: "En route pour une petite escapade à deux, et c'est toi qui choisis la destination !", photo: "" },
-  13: { texte: "Livraison spéciale : plein de petits cœurs remplis d'amour, rien que pour toi !.", photo: "", coeurs: true },
+  13: { texte: "Livraison spéciale : ... remplis d'amour, rien que pour toi !.", photo: "", coeurs: true },
   14: { texte: "On monte un peu la température… Oublie le chauffage, j'ai prévu de quoi te réchauffer !", photo: "" },
   15: { texte: "Aujourd'hui, je dis OUI à presque tout ! Alors, profite-en bien… mais attention, les demandes abusives seront soumises à négociation !", photo: "" },
   16: { texte: "Depuis notre Rencontre, ma vie a pris des airs de Mélodrama… Mais avec toi, même les petits drames deviennent de belles histoires, parce que tu rends chaque instant Sublime.", photo: "" },
